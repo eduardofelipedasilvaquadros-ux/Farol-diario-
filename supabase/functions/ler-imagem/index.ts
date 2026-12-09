@@ -1,5 +1,5 @@
 // Edge Function: lê até 10 fotos do Farol do dia com o Google Gemini (nível gratuito) e devolve os indicadores.
-// A chave fica no secret GEMINI_API_KEY (nunca no navegador). Só o dono consegue usar.
+// Chave no secret GEMINI_API_KEY. Modelos em FAROL_GEMINI_MODELOS (lista separada por vírgula, opcional).
 // Privacidade: no plano gratuito do Google, as fotos enviadas podem ser usadas pelo Google para melhorar o serviço.
 
 const CORS = {
@@ -8,9 +8,13 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const MODELO = Deno.env.get('FAROL_GEMINI_MODELO') ?? 'gemini-3.5-flash-lite';
+const MODELOS = (Deno.env.get('FAROL_GEMINI_MODELOS') ?? 'gemini-3.5-flash-lite,gemini-2.5-flash')
+  .split(',').map((s) => s.trim()).filter(Boolean);
 const MAX_IMAGENS = 10;
+const LOTE = 4;                       // fotos por chamada: menos carga, menos chance de o Google recusar
+const ESPERAS_MS = [1500, 4000];      // tentativas extras com espera crescente quando o Google está ocupado
 const MAX_BASE64_TOTAL = 12 * 1024 * 1024;
+const CAMPOS_NUMERO = ['mes_programadas', 'mes_realizadas', 'd1_programadas', 'd1_realizadas', 'hoje_total', 'hoje_realizadas', 'notas_total'];
 
 const PROMPT = `Estas imagens são do painel "Farol de Manutenção" com a execução de ordens.
 Podem ser partes diferentes do mesmo painel ou a mesma tela repetida. Não some duas vezes o mesmo número.
@@ -27,6 +31,10 @@ Ordem concluída não entra como pendência em D-1. Não escreva o status "Parci
 Se a descrição estiver cortada na imagem, termine com reticências.
 Sem ordens em D-1: "Nenhuma pendência identificada." Sem ordens hoje: "Nenhuma ordem programada para hoje."`;
 
+class ErroLeitura extends Error {
+  constructor(public status: number, msg: string) { super(msg); }
+}
+
 function json(corpo: unknown, status = 200) {
   return new Response(JSON.stringify(corpo), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 }
@@ -34,6 +42,61 @@ function json(corpo: unknown, status = 200) {
 function dataIso(br: string | null | undefined): string | null {
   const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(br ?? '');
   return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
+}
+
+// chama o Gemini: tenta de novo quando está ocupado e cai para o próximo modelo se um não existir
+async function chamarGemini(chave: string, partes: unknown[]): Promise<string> {
+  let ultimoStatus = 0;
+  let ultimoDetalhe = '';
+  for (const modelo of MODELOS) {
+    for (let tentativa = 0; tentativa <= ESPERAS_MS.length; tentativa++) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
+        method: 'POST',
+        headers: { 'x-goog-api-key': chave, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: partes }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0 },
+        }),
+      });
+      if (r.ok) {
+        const j = await r.json();
+        return (j.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('');
+      }
+      ultimoStatus = r.status;
+      ultimoDetalhe = (await r.text()).slice(0, 200);
+      if (r.status === 400 || r.status === 403) {
+        throw new ErroLeitura(502, 'A chave do Google não foi aceita ou o pedido foi recusado (' + r.status + '). Confira o secret GEMINI_API_KEY. Detalhe: ' + ultimoDetalhe);
+      }
+      if (r.status === 404) break;                                  // modelo indisponível: tenta o próximo da lista
+      if (r.status === 429) break;                                  // limite diário: não adianta insistir
+      if (![500, 503].includes(r.status)) break;
+      if (tentativa < ESPERAS_MS.length) await new Promise((res) => setTimeout(res, ESPERAS_MS[tentativa]));
+    }
+  }
+  if (ultimoStatus === 429) throw new ErroLeitura(429, 'O limite gratuito do Google foi atingido por hoje. Tente amanhã ou use "Copiar instruções".');
+  throw new ErroLeitura(503, 'O Google está ocupado no momento. Tentei de novo e com outro modelo, sem sucesso. Tente em alguns minutos ou use "Copiar instruções".');
+}
+
+// junta as respostas de cada lote: primeiro valor válido para os números; linhas únicas para as mensagens
+function juntar(lista: Record<string, unknown>[]) {
+  const out: Record<string, unknown> = { referencia: null, data_d1: null, tecnicos: {} };
+  for (const campo of ['referencia', 'data_d1', ...CAMPOS_NUMERO]) {
+    for (const d of lista) {
+      if (out[campo] == null && d[campo] != null) { out[campo] = d[campo]; break; }
+    }
+  }
+  const linhas: Record<string, Set<string>> = {};
+  for (const d of lista) {
+    const t = d.tecnicos as Record<string, unknown> | undefined;
+    if (!t || typeof t !== 'object') continue;
+    for (const [nome, txt] of Object.entries(t)) {
+      if (typeof txt !== 'string') continue;
+      linhas[nome] = linhas[nome] ?? new Set<string>();
+      for (const l of txt.split('\n').map((x) => x.trim()).filter(Boolean)) linhas[nome].add(l);
+    }
+  }
+  for (const [nome, set] of Object.entries(linhas)) (out.tecnicos as Record<string, string>)[nome] = [...set].join('\n');
+  return out;
 }
 
 Deno.serve(async (req) => {
@@ -69,48 +132,28 @@ Deno.serve(async (req) => {
     }
   }
 
-  const partes = [
-    ...lista.map((i) => ({ inline_data: { mime_type: i.tipo, data: i.base64 } })),
-    { text: PROMPT },
-  ];
-
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODELO}:generateContent`, {
-    method: 'POST',
-    headers: { 'x-goog-api-key': chave, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: partes }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0 },
-    }),
-  });
-  if (r.status === 429) {
-    return json({ erro: 'O limite gratuito do Google foi atingido por agora. Tente mais tarde ou use "Copiar instruções".' }, 429);
+  try {
+    const resultados: Record<string, unknown>[] = [];
+    for (let i = 0; i < lista.length; i += LOTE) {
+      const lote = lista.slice(i, i + LOTE);
+      const partes = [
+        ...lote.map((f) => ({ inline_data: { mime_type: f.tipo, data: f.base64 } })),
+        { text: PROMPT },
+      ];
+      const texto = await chamarGemini(chave, partes);
+      const achado = /\{[\s\S]*\}/.exec(texto);
+      if (!achado) throw new ErroLeitura(502, 'Não consegui interpretar a resposta do Google. Use "Copiar instruções" como alternativa.');
+      resultados.push(JSON.parse(achado[0]));
+    }
+    const dados = juntar(resultados);
+    return json({
+      data: dataIso(dados.referencia as string),
+      lidas: lista.length,
+      indicadores: Object.fromEntries(CAMPOS_NUMERO.map((c) => [c, dados[c] ?? null])),
+      bruto: dados,
+    });
+  } catch (e) {
+    if (e instanceof ErroLeitura) return json({ erro: e.message }, e.status);
+    return json({ erro: 'Erro inesperado na leitura: ' + (e as Error).message }, 500);
   }
-  if (!r.ok) {
-    const detalhe = (await r.text()).slice(0, 300);
-    const motivo = r.status === 400 || r.status === 403
-      ? 'A chave do Google não foi aceita ou o pedido foi recusado (' + r.status + '). Confira o secret GEMINI_API_KEY.'
-      : 'O Google não conseguiu ler agora (' + r.status + ').';
-    return json({ erro: motivo + ' Detalhe: ' + detalhe }, 502);
-  }
-
-  const resposta = await r.json();
-  const texto: string = (resposta.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('');
-  const achado = /\{[\s\S]*\}/.exec(texto);
-  if (!achado) return json({ erro: 'Não consegui interpretar a resposta. Use "Copiar instruções" como alternativa.' }, 502);
-  const dados = JSON.parse(achado[0]);
-
-  return json({
-    data: dataIso(dados.referencia),
-    lidas: lista.length,
-    indicadores: {
-      mes_programadas: dados.mes_programadas ?? null,
-      mes_realizadas: dados.mes_realizadas ?? null,
-      d1_programadas: dados.d1_programadas ?? null,
-      d1_realizadas: dados.d1_realizadas ?? null,
-      hoje_total: dados.hoje_total ?? null,
-      hoje_realizadas: dados.hoje_realizadas ?? null,
-      notas_total: dados.notas_total ?? null,
-    },
-    bruto: dados,
-  });
 });
