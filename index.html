@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#aa55f0">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="img/logo.png" type="image/png">
-  <link rel="stylesheet" href="css/estilo.css?v=2026120904">
+  <link rel="stylesheet" href="css/estilo.css?v=2026120905">
 </head>
 <body>
   <header class="topo">
@@ -75,6 +75,22 @@
         <div class="linha">
           <button id="btnLerFoto" class="ghost" type="button">Ler as fotos com IA</button>
           <button id="btnLimparFotos" class="ghost" type="button">Limpar escolhidas</button>
+        </div>
+        <div class="bloco">
+          <h3 class="sub">Leitura sem custo, usando o seu Claude</h3>
+          <ol class="passos suave">
+            <li>Clique em "Copiar instruções".</li>
+            <li>Abra o seu chat com o Claude, anexe as fotos e cole as instruções.</li>
+            <li>Copie a resposta (o JSON) e cole na caixa abaixo.</li>
+          </ol>
+          <div class="linha">
+            <button id="btnCopiarInstrucoes" class="primario" type="button">Copiar instruções</button>
+          </div>
+          <label>Colar resposta do Claude <textarea id="respostaClaude" rows="6" placeholder="Cole aqui o JSON que o Claude respondeu"></textarea></label>
+          <div class="linha">
+            <button id="btnAplicarResposta" class="ghost" type="button">Preencher com a resposta</button>
+            <span id="respostaStatus" class="suave" role="status"></span>
+          </div>
         </div>
         <h3 class="sub">Fotos salvas neste dia</h3>
         <div id="fotosSalvas" class="grade-fotos"></div>
@@ -170,11 +186,11 @@
 
   <div id="aviso" class="aviso" role="status" hidden></div>
 
-  <script src="js/config.js?v=2026120904"></script>
-  <script src="js/marca.js?v=2026120904"></script>
-  <script src="js/modelos.js?v=2026120904"></script>
-  <script src="js/api.js?v=2026120904"></script>
-  <script src="js/legenda.js?v=2026120904"></script>
-  <script src="js/app.js?v=2026120904"></script>
+  <script src="js/config.js?v=2026120905"></script>
+  <script src="js/marca.js?v=2026120905"></script>
+  <script src="js/modelos.js?v=2026120905"></script>
+  <script src="js/api.js?v=2026120905"></script>
+  <script src="js/legenda.js?v=2026120905"></script>
+  <script src="js/app.js?v=2026120905"></script>
 </body>
 </html>
