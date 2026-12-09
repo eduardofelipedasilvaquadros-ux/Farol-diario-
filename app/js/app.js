@@ -343,7 +343,9 @@
       const enviados = await A.ler('/rest/v1/envios?select=contato_id&data=eq.' + data + '&modo=eq.envio&status=eq.enviado');
       const marcados = new Set(enviados.map((e) => e.contato_id));
       box.innerHTML = '';
-      const ativos = estado.contatos.filter((c) => c.enviar);
+      // mesma ordem do Farol antigo: técnicos primeiro, grupo depois, gestor por último
+      const ordem = { tecnico: 0, grupo: 1, gestor: 2 };
+      const ativos = estado.contatos.filter((c) => c.enviar).sort((a, b) => ordem[a.papel] - ordem[b.papel]);
       if (!ativos.length) box.innerHTML = '<p class="suave">Nenhum contato marcado para receber o Farol.</p>';
       $('envioStatus').textContent = ativos.length + ' contato(s) para o dia ' + L.dataBR(data) + '. ' + marcados.size + ' marcado(s) como enviado(s).';
       for (const c of ativos) box.appendChild(cardEnvio(c, marcados.has(c.id)));
@@ -362,6 +364,13 @@
       ? '<div class="previa">' + esc(texto) + '</div>'
       : '<p class="suave">Sem mensagem para este contato neste dia.</p>';
     let acoes = '';
+    if (c.eu && c.telefone) {
+      // teste: manda uma mensagem de teste para o próprio número (não vai para ninguém mais)
+      const lista = (window.FAROL_MODELOS.testes || []);
+      const modeloTeste = lista.length ? lista[Math.floor(Math.random() * lista.length)] : window.FAROL_MODELOS.teste;
+      const textoTeste = renderizar(modeloTeste, c.nome_farol, '');
+      acoes += '<a class="ghost" target="_blank" rel="noopener" style="padding:9px 16px;border-radius:999px;border:1px solid var(--borda);color:var(--texto);text-decoration:none" href="https://wa.me/' + (c.telefone.startsWith('55') ? c.telefone : '55' + c.telefone) + '?text=' + encodeURIComponent(textoTeste) + '">Enviar teste para mim</a>';
+    }
     if (texto) {
       if (c.papel !== 'grupo' && c.telefone) acoes += '<a class="primario" style="padding:9px 16px;border-radius:999px;color:#fff;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/' + (c.telefone.startsWith('55') && c.telefone.length >= 12 ? c.telefone : '55' + c.telefone) + '?text=' + encodeURIComponent(texto) + '">Abrir no WhatsApp</a>';
       acoes += '<button class="ghost" type="button" data-copiar>Copiar texto</button>';
