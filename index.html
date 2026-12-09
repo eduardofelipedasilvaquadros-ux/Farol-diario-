@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#aa55f0">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="img/logo.png" type="image/png">
-  <link rel="stylesheet" href="css/estilo.css?v=2026120903">
+  <link rel="stylesheet" href="css/estilo.css?v=2026120904">
 </head>
 <body>
   <header class="topo">
@@ -55,17 +55,29 @@
 
     <section id="tela-dia" class="tela" hidden>
       <div class="cartao">
-        <h2>1 · Data e foto do Farol</h2>
+        <h2>1 · Data e fotos do Farol</h2>
         <div class="linha">
           <label>Data do dia <input id="diaData" type="date"></label>
           <button id="btnCarregarDia" class="ghost" type="button">Abrir este dia</button>
         </div>
-        <div class="linha">
-          <input id="diaFoto" type="file" accept="image/png,image/jpeg,image/webp">
-          <button id="btnLerFoto" class="ghost" type="button">Ler a foto com IA</button>
+        <div id="dropFotos" class="zona-fotos" tabindex="0" role="button" aria-label="Área para soltar ou escolher fotos">
+          <strong>Arraste até 10 fotos para esta área</strong>
+          <span class="suave">ou</span>
+          <button id="btnEscolherFotos" class="primario" type="button">Escolher fotos</button>
+          <input id="diaFoto" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
         </div>
-        <p id="diaFotoStatus" class="suave"></p>
-        <div id="diaFotoPrevia"></div>
+        <div class="linha">
+          <span id="contadorFotos" class="selo">0/10</span>
+          <span id="diaFotoStatus" class="suave" role="status"></span>
+        </div>
+        <h3 class="sub">Fotos escolhidas (ainda não salvas)</h3>
+        <div id="fotosEscolhidas" class="grade-fotos"></div>
+        <div class="linha">
+          <button id="btnLerFoto" class="ghost" type="button">Ler as fotos com IA</button>
+          <button id="btnLimparFotos" class="ghost" type="button">Limpar escolhidas</button>
+        </div>
+        <h3 class="sub">Fotos salvas neste dia</h3>
+        <div id="fotosSalvas" class="grade-fotos"></div>
         <label class="inline"><input id="diaSemFoto" type="checkbox"> Enviar sem foto</label>
       </div>
 
@@ -158,11 +170,11 @@
 
   <div id="aviso" class="aviso" role="status" hidden></div>
 
-  <script src="js/config.js?v=2026120903"></script>
-  <script src="js/marca.js?v=2026120903"></script>
-  <script src="js/modelos.js?v=2026120903"></script>
-  <script src="js/api.js?v=2026120903"></script>
-  <script src="js/legenda.js?v=2026120903"></script>
-  <script src="js/app.js?v=2026120903"></script>
+  <script src="js/config.js?v=2026120904"></script>
+  <script src="js/marca.js?v=2026120904"></script>
+  <script src="js/modelos.js?v=2026120904"></script>
+  <script src="js/api.js?v=2026120904"></script>
+  <script src="js/legenda.js?v=2026120904"></script>
+  <script src="js/app.js?v=2026120904"></script>
 </body>
 </html>
