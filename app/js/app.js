@@ -622,10 +622,103 @@
     }
   }
 
+  // ───── leitura sem custo: o dono usa o próprio Claude (assinatura) e cola a resposta aqui ─────
+  const PROMPT_CLAUDE = [
+    'Você vai ler as fotos do "Farol de Manutenção" anexadas nesta mensagem.',
+    'Leia somente o que está visível. Não invente números. Se algo não estiver legível, use null.',
+    '',
+    'Responda APENAS com um JSON válido, sem texto antes ou depois, neste formato:',
+    '{',
+    '  "referencia": "DD/MM/AAAA ou null",',
+    '  "data_d1": "DD/MM/AAAA ou null",',
+    '  "mes_programadas": número ou null,',
+    '  "mes_realizadas": número ou null,',
+    '  "d1_programadas": número ou null,',
+    '  "d1_realizadas": número ou null,',
+    '  "hoje_total": número ou null,',
+    '  "hoje_realizadas": número ou null,',
+    '  "notas_total": número ou null,',
+    '  "tecnicos": {',
+    '    "Nome do técnico": "mensagem com as ordens pendentes de D-1 e as ordens de hoje dessa pessoa"',
+    '  }',
+    '}',
+    '',
+    'Regras para a mensagem de cada técnico:',
+    '- Liste o número da ordem (12 dígitos), a descrição e o status.',
+    '- Ordem concluída não entra como pendência em D-1.',
+    '- Não escreva o status "Parcial".',
+    '- Se a descrição estiver cortada na imagem, termine com reticências.',
+    '- Sem ordens em D-1: "Nenhuma pendência identificada."',
+    '- Sem ordens hoje: "Nenhuma ordem programada para hoje."',
+  ].join('\n');
+
+  function copiarTexto(t) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+    const ta = document.createElement('textarea');
+    ta.value = t; document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok ? Promise.resolve() : Promise.reject(new Error('copie manualmente'));
+  }
+  const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+  $('btnCopiarInstrucoes').addEventListener('click', async () => {
+    try { await copiarTexto(PROMPT_CLAUDE); avisar('Instruções copiadas. Cole no chat do Claude junto com as fotos.'); }
+    catch (e) { avisar('Não consegui copiar. Tente de novo.'); }
+  });
+
+  function aplicarRespostaClaude() {
+    const status = $('respostaStatus');
+    const bruto = $('respostaClaude').value;
+    const ini = bruto.indexOf('{');
+    const fim = bruto.lastIndexOf('}');
+    if (ini < 0 || fim < ini) { status.textContent = 'Não achei o JSON na resposta. Cole a resposta inteira.'; return; }
+    let d;
+    try { d = JSON.parse(bruto.slice(ini, fim + 1)); }
+    catch (e) { status.textContent = 'O JSON está com erro de formatação. Peça ao Claude para refazer só o JSON.'; return; }
+
+    const faltando = [];
+    let preenchidos = 0;
+    const campos = [
+      ['mes_programadas', 'indMesProg'], ['mes_realizadas', 'indMesReal'],
+      ['d1_programadas', 'indD1Prog'], ['d1_realizadas', 'indD1Real'],
+      ['hoje_total', 'indHojeTotal'], ['hoje_realizadas', 'indHojeReal'],
+      ['notas_total', 'indNotas'],
+    ];
+    for (const [chave, id] of campos) {
+      const v = d[chave];
+      if (typeof v === 'number' && isFinite(v)) { $(id).value = v; preenchidos++; }
+      else faltando.push(chave.replaceAll('_', ' '));
+    }
+    const iso = (br) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(br || ''); return m ? m[3] + '-' + m[2] + '-' + m[1] : null; };
+    const data = iso(d.referencia);
+    if (data) { estado.dataDia = data; $('diaData').value = data; }
+    else faltando.push('data (referencia)');
+
+    let tecnicosPreenchidos = 0;
+    const naoAchados = [];
+    if (d.tecnicos && typeof d.tecnicos === 'object') {
+      const caixas = Array.from(document.querySelectorAll('#listaTecnicos textarea'));
+      for (const [nome, texto] of Object.entries(d.tecnicos)) {
+        const caixa = caixas.find((t) => semAcento(t.dataset.tecnico) === semAcento(nome));
+        if (caixa && typeof texto === 'string') { caixa.value = texto; tecnicosPreenchidos++; }
+        else naoAchados.push(nome);
+      }
+    }
+    const partes = [preenchidos + ' indicador(es) preenchido(s)'];
+    if (tecnicosPreenchidos) partes.push(tecnicosPreenchidos + ' mensagem(ns) de técnico');
+    if (faltando.length) partes.push('sem valor: ' + faltando.join(', '));
+    if (naoAchados.length) partes.push('nomes sem cadastro: ' + naoAchados.join(', '));
+    status.textContent = partes.join('. ') + '. Confira antes de gerar a legenda e salvar.';
+  }
+  $('btnAplicarResposta').addEventListener('click', aplicarRespostaClaude);
+
   // ───── arranque ─────
   window.addEventListener('hashchange', rota);
   $('diaData').value = hojeSP();
   aplicarMarca();
+  // leitura paga desligada por padrão: esconde o botão e mantém o caminho sem custo
+  if (!window.FAROL_CONFIG.funcaoLeitura) $('btnLerFoto').hidden = true;
   const temaSalvo = localStorage.getItem('farol-tema');
   if (temaSalvo) aplicarTema(temaSalvo);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
