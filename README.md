@@ -22,3 +22,7 @@ O app não envia WhatsApp. Cada contato tem um botão `wa.me` com o texto pronto
 
 ## Limites do plano Free
 Sem backup automático, e o projeto pausa após uma semana sem uso. Vale exportar o banco de vez em quando.
+
+## Atualizações do banco
+- `sql/003_contato_eu.sql`: marca o seu número para o botão "Enviar teste para mim".
+- `sql/004_varias_imagens.sql`: até 10 fotos por dia. Rodar no SQL Editor depois da versão anterior.

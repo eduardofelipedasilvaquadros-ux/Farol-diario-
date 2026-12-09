@@ -124,6 +124,16 @@
       if (!C.funcaoLeitura) throw new Error('A leitura automática está desligada neste app.');
       return chamar('/functions/v1/' + C.funcaoLeitura, { metodo: 'POST', corpo: { imagem_base64: base64, tipo } });
     },
+    // várias imagens de uma vez (até 10), já reduzidas no navegador
+    async lerImagens(imagens) {
+      if (!C.funcaoLeitura) throw new Error('A leitura automática está desligada neste app.');
+      return chamar('/functions/v1/' + C.funcaoLeitura, { metodo: 'POST', corpo: { imagens } });
+    },
+    async removerFotos(caminhos) {
+      if (!caminhos.length) return;
+      const token = await tokenValido();
+      await bruto('/storage/v1/object/' + C.bucket, { metodo: 'DELETE', corpo: { prefixes: caminhos }, token });
+    },
     async usuarioAtual() {
       const token = await tokenValido();
       if (!token) return null;

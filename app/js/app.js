@@ -7,11 +7,18 @@
   const M = window.FAROL_MODELOS;
   const MARCA = window.FAROL_MARCA;
   const FUSO = window.FAROL_CONFIG.fusoHorario;
+  const MAX_FOTOS = 10;
+  const LADO_MAX_FOTO = 1600;   // lado maior, em pixels, antes de subir (economiza espaço e custo da leitura)
 
   const $ = (id) => document.getElementById(id);
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  const estado = { perfil: null, contatos: [], dia: null, dataDia: '', fotoArquivo: null, editandoId: null };
+  const estado = {
+    perfil: null, contatos: [], dia: null, dataDia: '', editandoId: null,
+    fotosNovas: [],     // { blob, url } já reduzidas, ainda não salvas
+    fotosSalvas: [],    // caminhos no Storage já salvos neste dia
+    fotosRemover: [],   // caminhos salvos que serão apagados ao salvar
+  };
 
   // ───── utilidades ─────
   const hojeSP = () => new Date().toLocaleDateString('en-CA', { timeZone: FUSO });
@@ -35,10 +42,12 @@
     a.textContent = texto;
     a.hidden = false;
     clearTimeout(avisar._t);
-    avisar._t = setTimeout(() => { a.hidden = true; }, 2600);
+    avisar._t = setTimeout(() => { a.hidden = true; }, 3200);
   }
   const soDigitos = (t) => String(t || '').replace(/\D/g, '');
   const ehDono = () => estado.perfil && estado.perfil.papel === 'dono';
+  const salvasAtuais = () => estado.fotosSalvas.filter((p) => !estado.fotosRemover.includes(p));
+  const totalFotos = () => salvasAtuais().length + estado.fotosNovas.length;
 
   // ───── tema e marca ─────
   function aplicarMarca() {
@@ -70,6 +79,7 @@
       if (a.dataset.aba === tela) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     }
     $('tela-login').hidden = true;
+    $('tela-senha').hidden = true;
     $('tela-erro').hidden = true;
     $('abas').hidden = false;
     $('btnSair').hidden = false;
@@ -88,6 +98,7 @@
     $('abas').hidden = true;
     $('btnSair').hidden = true;
     $('tela-erro').hidden = true;
+    $('tela-senha').hidden = true;
     $('tela-login').hidden = false;
   }
   function mostrarErro(e) {
@@ -173,13 +184,18 @@
   });
 
   // ───── dia ─────
+  function limparEscolhidas() {
+    for (const f of estado.fotosNovas) URL.revokeObjectURL(f.url);
+    estado.fotosNovas = [];
+  }
+
   async function carregarDia(data) {
     try {
       estado.dataDia = data;
       $('diaData').value = data;
       const linhas = await A.ler('/rest/v1/dias?select=*&data=eq.' + data);
       estado.dia = linhas[0] || {
-        data, legenda: '', recado: '', tecnicos: {}, sem_foto: false, imagem_path: null,
+        data, legenda: '', recado: '', tecnicos: {}, sem_foto: false, imagem_path: null, imagens: [],
         gestor_intro: 'Foi enviado aos tecnicos as ordens pendentes D-1 e as ordens do dia, segue abaixo o farol diario',
       };
       $('diaLegenda').value = estado.dia.legenda || '';
@@ -187,7 +203,13 @@
       $('diaIntro').value = estado.dia.gestor_intro || '';
       $('diaSemFoto').checked = !!estado.dia.sem_foto;
       $('diaStatus').textContent = linhas[0] ? 'Dia carregado.' : 'Dia novo, ainda não salvo.';
-      await mostrarPreviaFoto();
+      limparEscolhidas();
+      estado.fotosRemover = [];
+      const lista = Array.isArray(estado.dia.imagens) && estado.dia.imagens.length
+        ? estado.dia.imagens
+        : (estado.dia.imagem_path ? [estado.dia.imagem_path] : []);
+      estado.fotosSalvas = lista.filter((p) => typeof p === 'string' && p);
+      renderFotos();
       renderTecnicos();
       const dono = ehDono();
       for (const el of document.querySelectorAll('#tela-dia button, #tela-dia input, #tela-dia textarea, #tela-dia select')) {
@@ -199,18 +221,112 @@
     }
   }
 
-  async function mostrarPreviaFoto() {
-    const box = $('diaFotoPrevia');
+  // ───── fotos: escolher, arrastar, miniaturas, remover ─────
+  function reduzirImagem(arquivo) {
+    return new Promise((ok, falha) => {
+      const url = URL.createObjectURL(arquivo);
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, LADO_MAX_FOTO / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.naturalWidth * k));
+        c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob((b) => (b ? ok(b) : falha(new Error('não consegui reduzir a imagem'))), 'image/jpeg', 0.85);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); falha(new Error('arquivo de imagem inválido')); };
+      img.src = url;
+    });
+  }
+  function blobParaBase64(blob) {
+    return new Promise((ok, falha) => {
+      const r = new FileReader();
+      r.onload = () => ok(String(r.result).split(',')[1]);
+      r.onerror = () => falha(new Error('não consegui ler a foto'));
+      r.readAsDataURL(blob);
+    });
+  }
+
+  async function adicionarFotos(lista) {
+    const arquivos = Array.from(lista || []).filter((f) => /^image\/(png|jpeg|webp)$/.test(f.type));
+    if (!arquivos.length) return avisar('Escolha arquivos PNG, JPEG ou WEBP.');
+    const vagas = MAX_FOTOS - totalFotos();
+    if (vagas <= 0) return avisar('Já são 10 fotos neste dia. Remova alguma para adicionar outra.');
+    const usar = arquivos.slice(0, vagas);
+    if (usar.length < arquivos.length) avisar('Só cabem mais ' + vagas + ' foto(s). As outras ficaram de fora.');
+    $('diaFotoStatus').textContent = 'Preparando ' + usar.length + ' foto(s)…';
+    for (const f of usar) {
+      try {
+        const blob = await reduzirImagem(f);
+        estado.fotosNovas.push({ blob, url: URL.createObjectURL(blob) });
+      } catch (e) {
+        avisar(f.name + ': ' + e.message);
+      }
+      renderFotos();
+    }
+    $('diaFotoStatus').textContent = '';
+    renderFotos();
+  }
+
+  function renderFotos() {
+    $('contadorFotos').textContent = totalFotos() + '/' + MAX_FOTOS;
+    const escolhidas = $('fotosEscolhidas');
+    escolhidas.innerHTML = '';
+    estado.fotosNovas.forEach((f, i) => {
+      const d = document.createElement('div');
+      d.className = 'foto-mini';
+      d.innerHTML = '<img alt="Foto escolhida ' + (i + 1) + '" src="' + f.url + '"><button type="button" aria-label="Remover foto">×</button>';
+      d.querySelector('button').addEventListener('click', () => {
+        URL.revokeObjectURL(f.url);
+        estado.fotosNovas.splice(i, 1);
+        renderFotos();
+      });
+      escolhidas.appendChild(d);
+    });
+    if (!estado.fotosNovas.length) escolhidas.innerHTML = '<p class="suave">Nenhuma foto escolhida ainda.</p>';
+    renderFotosSalvas();
+  }
+
+  async function renderFotosSalvas() {
+    const box = $('fotosSalvas');
     box.innerHTML = '';
-    if (!estado.dia || !estado.dia.imagem_path) { $('diaFotoStatus').textContent = 'Sem foto salva para este dia.'; return; }
-    try {
-      const url = await A.linkFoto(estado.dia.imagem_path);
-      box.innerHTML = '<img class="foto-previa" alt="Foto do Farol do dia" src="' + esc(url) + '">';
-      $('diaFotoStatus').textContent = 'Foto salva para este dia.';
-    } catch (e) {
-      $('diaFotoStatus').textContent = 'Foto salva, mas não consegui mostrar agora: ' + e.message;
+    const atuais = salvasAtuais();
+    if (!atuais.length) { box.innerHTML = '<p class="suave">Nenhuma foto salva neste dia.</p>'; return; }
+    for (const caminho of atuais) {
+      const d = document.createElement('div');
+      d.className = 'foto-mini';
+      d.innerHTML = '<img alt="Foto salva do Farol" src=""><button type="button" aria-label="Tirar esta foto do dia">×</button>';
+      d.querySelector('button').addEventListener('click', () => {
+        estado.fotosRemover.push(caminho);
+        renderFotos();
+      });
+      box.appendChild(d);
+      A.linkFoto(caminho).then((url) => { d.querySelector('img').src = url; }).catch(() => {
+        d.querySelector('img').alt = 'Não consegui mostrar esta foto';
+      });
     }
   }
+
+  // escolher pelo seletor (vários arquivos) e arrastar e soltar
+  const zona = $('dropFotos');
+  zona.addEventListener('click', (ev) => { if (ev.target.id !== 'diaFoto') $('diaFoto').click(); });
+  zona.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); $('diaFoto').click(); } });
+  $('btnEscolherFotos').addEventListener('click', (ev) => { ev.stopPropagation(); $('diaFoto').click(); });
+  $('diaFoto').addEventListener('change', async (ev) => {
+    const lista = ev.target.files;
+    await adicionarFotos(lista);
+    ev.target.value = '';
+  });
+  ['dragenter', 'dragover'].forEach((tipo) => zona.addEventListener(tipo, (ev) => {
+    ev.preventDefault(); zona.classList.add('arrastando');
+  }));
+  ['dragleave', 'drop'].forEach((tipo) => zona.addEventListener(tipo, (ev) => {
+    ev.preventDefault(); zona.classList.remove('arrastando');
+  }));
+  zona.addEventListener('drop', (ev) => { adicionarFotos(ev.dataTransfer.files); });
+
+  $('btnLimparFotos').addEventListener('click', () => { limparEscolhidas(); renderFotos(); });
 
   function renderTecnicos() {
     const box = $('listaTecnicos');
@@ -249,27 +365,18 @@
     avisar('Legenda gerada. Confira antes de salvar.');
   });
 
-  $('diaFoto').addEventListener('change', (ev) => {
-    estado.fotoArquivo = ev.target.files[0] || null;
-    $('diaFotoStatus').textContent = estado.fotoArquivo ? 'Foto escolhida: ' + estado.fotoArquivo.name + ' (será enviada ao salvar).' : '';
-  });
-
+  // lê todas as fotos escolhidas de uma vez (a função junta os números)
   $('btnLerFoto').addEventListener('click', async () => {
-    const arq = $('diaFoto').files[0];
-    if (!arq) return avisar('Escolha a foto do Farol primeiro.');
+    if (!estado.fotosNovas.length) return avisar('Escolha as fotos primeiro.');
     if (!window.FAROL_CONFIG.funcaoLeitura) return avisar('A leitura automática está desligada. Preencha os indicadores à mão.');
-    $('diaFotoStatus').textContent = 'Lendo a foto… isso leva alguns segundos.';
+    $('diaFotoStatus').textContent = 'Lendo ' + estado.fotosNovas.length + ' foto(s)… isso pode levar alguns segundos.';
     try {
-      const base64 = await new Promise((ok, falha) => {
-        const r = new FileReader();
-        r.onload = () => ok(String(r.result).split(',')[1]);
-        r.onerror = () => falha(new Error('não consegui ler o arquivo'));
-        r.readAsDataURL(arq);
-      });
-      const resp = await A.lerImagem(base64, arq.type);
+      const imagens = [];
+      for (const f of estado.fotosNovas) imagens.push({ base64: await blobParaBase64(f.blob), tipo: 'image/jpeg' });
+      const resp = await A.lerImagens(imagens);
       if (resp.data) { estado.dataDia = resp.data; $('diaData').value = resp.data; }
       preencherIndicadores(resp.indicadores || {});
-      $('diaFotoStatus').textContent = 'Indicadores lidos. Confira os números antes de gerar a legenda.';
+      $('diaFotoStatus').textContent = 'Indicadores lidos de ' + imagens.length + ' foto(s). Confira os números antes de gerar a legenda.';
     } catch (e) {
       $('diaFotoStatus').textContent = 'Não consegui ler: ' + e.message;
     }
@@ -282,14 +389,14 @@
     $('diaStatus').textContent = 'Salvando…';
     try {
       const data = estado.dataDia || $('diaData').value;
-      let caminho = estado.dia && estado.dia.imagem_path;
-      if (estado.fotoArquivo) {
-        const ext = (estado.fotoArquivo.name.split('.').pop() || 'jpg').toLowerCase();
-        caminho = data + '/farol.' + ext;
-        await A.enviarFoto(caminho, estado.fotoArquivo);
-        estado.fotoArquivo = null;
-        $('diaFoto').value = '';
+      // sobe as fotos novas (já reduzidas) e monta a lista final
+      const novos = [];
+      for (let i = 0; i < estado.fotosNovas.length; i++) {
+        const caminho = data + '/' + Date.now() + '-' + i + '.jpg';
+        await A.enviarFoto(caminho, estado.fotosNovas[i].blob);
+        novos.push(caminho);
       }
+      const finais = [...salvasAtuais(), ...novos].slice(0, MAX_FOTOS);
       const tecnicos = {};
       for (const t of document.querySelectorAll('#listaTecnicos textarea')) {
         const v = t.value.trim();
@@ -301,10 +408,14 @@
         p_recado: $('diaRecado').value,
         p_tecnicos: tecnicos,
         p_sem_foto: $('diaSemFoto').checked,
-        p_imagem_path: caminho || null,
+        p_imagem_path: finais[0] || null,
         p_gestor_intro: $('diaIntro').value,
+        p_imagens: finais,
       });
-      $('diaStatus').textContent = 'Dia salvo às ' + new Date().toLocaleTimeString('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit' }) + '.';
+      // só apaga do Storage as fotos tiradas depois que o banco já foi atualizado
+      await A.removerFotos(estado.fotosRemover).catch(() => {});
+      limparEscolhidas();
+      $('diaStatus').textContent = 'Dia salvo às ' + new Date().toLocaleTimeString('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit' }) + ' com ' + finais.length + ' foto(s).';
       await carregarDia(data);
       avisar('Dia salvo.');
     } catch (e) {
@@ -337,7 +448,7 @@
     try {
       if (!estado.dia || estado.dataDia !== data) {
         const linhas = await A.ler('/rest/v1/dias?select=*&data=eq.' + data);
-        estado.dia = linhas[0] || { legenda: '', tecnicos: {}, gestor_intro: '', sem_foto: false, imagem_path: null };
+        estado.dia = linhas[0] || { legenda: '', tecnicos: {}, gestor_intro: '', sem_foto: false, imagem_path: null, imagens: [] };
         estado.dataDia = data;
       }
       const enviados = await A.ler('/rest/v1/envios?select=contato_id&data=eq.' + data + '&modo=eq.envio&status=eq.enviado');
@@ -363,16 +474,17 @@
     const corpo = texto
       ? '<div class="previa">' + esc(texto) + '</div>'
       : '<p class="suave">Sem mensagem para este contato neste dia.</p>';
+    const estiloBotao = 'padding:9px 16px;border-radius:999px;text-decoration:none;';
     let acoes = '';
     if (c.eu && c.telefone) {
       // teste: manda uma mensagem de teste para o próprio número (não vai para ninguém mais)
-      const lista = (window.FAROL_MODELOS.testes || []);
-      const modeloTeste = lista.length ? lista[Math.floor(Math.random() * lista.length)] : window.FAROL_MODELOS.teste;
+      const lista = M.testes || [];
+      const modeloTeste = lista.length ? lista[Math.floor(Math.random() * lista.length)] : M.teste;
       const textoTeste = renderizar(modeloTeste, c.nome_farol, '');
-      acoes += '<a class="ghost" target="_blank" rel="noopener" style="padding:9px 16px;border-radius:999px;border:1px solid var(--borda);color:var(--texto);text-decoration:none" href="https://wa.me/' + (c.telefone.startsWith('55') ? c.telefone : '55' + c.telefone) + '?text=' + encodeURIComponent(textoTeste) + '">Enviar teste para mim</a>';
+      acoes += '<a class="ghost" target="_blank" rel="noopener" style="' + estiloBotao + 'border:1px solid var(--borda);color:var(--texto)" href="https://wa.me/' + (c.telefone.startsWith('55') ? c.telefone : '55' + c.telefone) + '?text=' + encodeURIComponent(textoTeste) + '">Enviar teste para mim</a>';
     }
     if (texto) {
-      if (c.papel !== 'grupo' && c.telefone) acoes += '<a class="primario" style="padding:9px 16px;border-radius:999px;color:#fff;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/' + (c.telefone.startsWith('55') && c.telefone.length >= 12 ? c.telefone : '55' + c.telefone) + '?text=' + encodeURIComponent(texto) + '">Abrir no WhatsApp</a>';
+      if (c.papel !== 'grupo' && c.telefone) acoes += '<a class="primario" style="' + estiloBotao + 'color:#fff" target="_blank" rel="noopener" href="https://wa.me/' + (c.telefone.startsWith('55') && c.telefone.length >= 12 ? c.telefone : '55' + c.telefone) + '?text=' + encodeURIComponent(texto) + '">Abrir no WhatsApp</a>';
       acoes += '<button class="ghost" type="button" data-copiar>Copiar texto</button>';
       if (c.papel === 'grupo') acoes += '<span class="suave">Grupo: copie o texto e cole no grupo.</span>';
       acoes += '<button class="ghost" type="button" data-marcar="' + c.id + '" data-feito="' + (feito ? '1' : '0') + '">' + (feito ? 'Desmarcar' : 'Marcar enviado') + '</button>';
@@ -400,13 +512,19 @@
     return div;
   }
 
+  // baixa as fotos salvas uma a uma (o navegador pode pedir permissão para downloads múltiplos)
   $('btnBaixarFoto').addEventListener('click', async () => {
+    const caminhos = (estado.dia && (estado.dia.imagens || [])).length ? estado.dia.imagens : (estado.dia && estado.dia.imagem_path ? [estado.dia.imagem_path] : []);
+    if (!caminhos.length) return avisar('Este dia não tem foto salva.');
     try {
-      if (!estado.dia || !estado.dia.imagem_path) return avisar('Este dia não tem foto salva.');
-      const url = await A.linkFoto(estado.dia.imagem_path);
-      const a = document.createElement('a');
-      a.href = url; a.download = 'farol-' + estado.dataDia + '.' + estado.dia.imagem_path.split('.').pop();
-      document.body.appendChild(a); a.click(); a.remove();
+      for (let i = 0; i < caminhos.length; i++) {
+        const url = await A.linkFoto(caminhos[i]);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'farol-' + estado.dataDia + '-' + (i + 1) + '.' + caminhos[i].split('.').pop();
+        document.body.appendChild(a); a.click(); a.remove();
+        await new Promise((r) => setTimeout(r, 600));
+      }
     } catch (e) { avisar('Não consegui baixar: ' + e.message); }
   });
 

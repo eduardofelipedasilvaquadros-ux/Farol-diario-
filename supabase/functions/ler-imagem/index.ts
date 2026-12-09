@@ -1,4 +1,4 @@
-// Edge Function: lê a foto do Farol do dia com a API da Anthropic e devolve só os indicadores.
+// Edge Function: lê até 10 fotos do Farol do dia com a API da Anthropic e devolve só os indicadores.
 // A chave fica no secret ANTHROPIC_API_KEY (nunca no navegador). Só o dono consegue usar.
 // Custo: cobrado na conta de API da Anthropic, por uso. Não sai da assinatura do Claude.
 
@@ -9,9 +9,12 @@ const CORS = {
 };
 
 const MODELO = Deno.env.get('FAROL_MODELO') ?? 'claude-sonnet-5-5';
+const MAX_IMAGENS = 10;
+const MAX_BASE64_TOTAL = 12 * 1024 * 1024; // limite de tamanho da requisição
 
-const PROMPT = `Esta imagem é o painel "Farol de Manutenção" com a execução de ordens.
-Leia SOMENTE os números e a data. Não invente. Se um número não estiver legível, use null.
+const PROMPT = `Estas imagens são do painel "Farol de Manutenção" com a execução de ordens.
+Podem ser partes diferentes do mesmo painel ou a mesma tela repetida. Não some duas vezes o mesmo número.
+Leia SOMENTE os números e a data. Não invente. Se um número não estiver legível em nenhuma imagem, use null.
 Responda apenas com JSON neste formato:
 {"referencia":"DD/MM/AAAA ou null","data_d1":"DD/MM/AAAA ou null",
  "mes_programadas":number|null,"mes_realizadas":number|null,
@@ -46,25 +49,30 @@ Deno.serve(async (req) => {
   const chave = Deno.env.get('ANTHROPIC_API_KEY');
   if (!chave) return json({ erro: 'Leitura automática não configurada (falta o secret ANTHROPIC_API_KEY).' }, 503);
 
-  const { imagem_base64, tipo } = await req.json();
-  if (!imagem_base64 || !['image/png', 'image/jpeg', 'image/webp'].includes(tipo)) {
-    return json({ erro: 'Envie a imagem em base64 (PNG, JPEG ou WEBP).' }, 400);
+  const corpo = await req.json();
+  // aceita a lista nova (imagens) e o formato antigo (uma imagem)
+  const lista: { base64: string; tipo: string }[] = Array.isArray(corpo.imagens)
+    ? corpo.imagens
+    : corpo.imagem_base64 ? [{ base64: corpo.imagem_base64, tipo: corpo.tipo }] : [];
+  if (!lista.length) return json({ erro: 'Envie pelo menos uma imagem.' }, 400);
+  if (lista.length > MAX_IMAGENS) return json({ erro: 'No máximo 10 imagens por leitura.' }, 400);
+  const tamanho = lista.reduce((s, i) => s + (i.base64?.length ?? 0), 0);
+  if (tamanho > MAX_BASE64_TOTAL) return json({ erro: 'As fotos somadas são grandes demais. Escolha menos fotos.' }, 413);
+  for (const i of lista) {
+    if (!i.base64 || !['image/png', 'image/jpeg', 'image/webp'].includes(i.tipo)) {
+      return json({ erro: 'Cada imagem precisa estar em base64 (PNG, JPEG ou WEBP).' }, 400);
+    }
   }
+
+  const conteudo = [
+    ...lista.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.tipo, data: i.base64 } })),
+    { type: 'text', text: PROMPT },
+  ];
 
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': chave, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: MODELO,
-      max_tokens: 600,
-      messages: [{
-        role: 'user',
-        content: [
-          { type: 'image', source: { type: 'base64', media_type: tipo, data: imagem_base64 } },
-          { type: 'text', text: PROMPT },
-        ],
-      }],
-    }),
+    body: JSON.stringify({ model: MODELO, max_tokens: 600, messages: [{ role: 'user', content: conteudo }] }),
   });
   if (!r.ok) return json({ erro: 'A API da Anthropic recusou a leitura (' + r.status + ').' }, 502);
 
@@ -76,6 +84,7 @@ Deno.serve(async (req) => {
 
   return json({
     data: dataIso(dados.referencia),
+    lidas: lista.length,
     indicadores: {
       mes_programadas: dados.mes_programadas ?? null,
       mes_realizadas: dados.mes_realizadas ?? null,
