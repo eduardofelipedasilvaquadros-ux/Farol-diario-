@@ -35,7 +35,7 @@
     let dados = null;
     try { dados = texto ? JSON.parse(texto) : null; } catch (e) { dados = texto; }
     if (!r.ok) {
-      const msg = (dados && (dados.msg || dados.message || dados.error_description || dados.error)) || 'Erro ' + r.status;
+      const msg = (dados && (dados.erro || dados.msg || dados.message || dados.error_description || dados.error)) || 'Erro ' + r.status;
       const erro = new Error(traduzir(String(msg)));
       erro.status = r.status;
       throw erro;
