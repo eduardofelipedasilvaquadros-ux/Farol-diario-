@@ -8,7 +8,7 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const MODELO = Deno.env.get('FAROL_GEMINI_MODELO') ?? 'gemini-2.5-flash';
+const MODELO = Deno.env.get('FAROL_GEMINI_MODELO') ?? 'gemini-3.5-flash-lite';
 const MAX_IMAGENS = 10;
 const MAX_BASE64_TOTAL = 12 * 1024 * 1024;
 
