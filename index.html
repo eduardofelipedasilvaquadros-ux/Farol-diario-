@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Farol Diário</title>
+  <meta name="description" content="Lembretes diários de manutenção: pendências de D-1 e programação do dia.">
+  <meta name="theme-color" content="#aa55f0">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/estilo.css?v=2026120901">
+</head>
+<body>
+  <header class="topo">
+    <div class="marca"><span class="bolinha" aria-hidden="true"></span><strong id="marcaNome">Farol Diário</strong></div>
+    <div class="acoes-topo">
+      <button id="btnTema" class="ghost" type="button" aria-label="Trocar tema claro e escuro">🌓</button>
+      <button id="btnSair" class="ghost" type="button" hidden>Sair</button>
+    </div>
+  </header>
+
+  <main id="app">
+    <section id="tela-login" class="cartao" hidden>
+      <h1>Entrar</h1>
+      <p class="suave">Acesso por convite. Use o e-mail e a senha que o dono cadastrou para você.</p>
+      <form id="formLogin" class="coluna">
+        <label>E-mail <input id="loginEmail" type="email" autocomplete="username" required></label>
+        <label>Senha <input id="loginSenha" type="password" autocomplete="current-password" required></label>
+        <button type="submit" class="primario">Entrar</button>
+        <p id="loginErro" class="erro" role="alert"></p>
+      </form>
+    </section>
+
+    <nav id="abas" class="abas" hidden>
+      <a href="#dia" data-aba="dia">Dia</a>
+      <a href="#envio" data-aba="envio">Envio</a>
+      <a href="#contatos" data-aba="contatos">Contatos</a>
+      <a href="#historico" data-aba="historico">Histórico</a>
+    </nav>
+
+    <section id="tela-dia" class="tela" hidden>
+      <div class="cartao">
+        <h2>1 · Data e foto do Farol</h2>
+        <div class="linha">
+          <label>Data do dia <input id="diaData" type="date"></label>
+          <button id="btnCarregarDia" class="ghost" type="button">Abrir este dia</button>
+        </div>
+        <div class="linha">
+          <input id="diaFoto" type="file" accept="image/png,image/jpeg,image/webp">
+          <button id="btnLerFoto" class="ghost" type="button">Ler a foto com IA</button>
+        </div>
+        <p id="diaFotoStatus" class="suave"></p>
+        <div id="diaFotoPrevia"></div>
+        <label class="inline"><input id="diaSemFoto" type="checkbox"> Enviar sem foto</label>
+      </div>
+
+      <div class="cartao">
+        <h2>2 · Indicadores do Farol</h2>
+        <p class="suave">Preencha à mão ou use a leitura da foto. Campos vazios saem como "?".</p>
+        <div class="grade">
+          <label>Ordens programadas no mês <input id="indMesProg" type="number" min="0"></label>
+          <label>Ordens realizadas no mês <input id="indMesReal" type="number" min="0"></label>
+          <label>Programadas D-1 <input id="indD1Prog" type="number" min="0"></label>
+          <label>Realizadas D-1 <input id="indD1Real" type="number" min="0"></label>
+          <label>Programadas hoje <input id="indHojeTotal" type="number" min="0"></label>
+          <label>Realizadas hoje até agora <input id="indHojeReal" type="number" min="0"></label>
+          <label>Notas de segurança abertas <input id="indNotas" type="number" min="0"></label>
+        </div>
+        <label>Destaque do dia (opcional) <textarea id="indDestaque" rows="2"></textarea></label>
+        <div class="linha">
+          <button id="btnGerarLegenda" class="primario" type="button">Gerar legenda</button>
+        </div>
+        <label>Legenda (pode colar uma pronta e editar) <textarea id="diaLegenda" rows="12"></textarea></label>
+      </div>
+
+      <div class="cartao">
+        <h2>3 · Mensagens dos técnicos</h2>
+        <p class="suave">Uma mensagem por técnico cadastrado. Quem ficar vazio não recebe mensagem.</p>
+        <div id="listaTecnicos" class="coluna"></div>
+      </div>
+
+      <div class="cartao">
+        <h2>4 · Recado e introdução do gestor</h2>
+        <label>Recado para todos (opcional) <textarea id="diaRecado" rows="2"></textarea></label>
+        <label>Introdução da mensagem do gestor <textarea id="diaIntro" rows="2"></textarea></label>
+        <div class="linha">
+          <button id="btnSalvarDia" class="primario" type="button">Salvar o dia</button>
+          <span id="diaStatus" class="suave" role="status"></span>
+        </div>
+      </div>
+    </section>
+
+    <section id="tela-envio" class="tela" hidden>
+      <div class="cartao">
+        <h2>Envio de hoje</h2>
+        <p class="suave">O app não envia sozinho. Cada botão abre o WhatsApp com o texto pronto. Confira e aperte enviar lá. Depois marque aqui.</p>
+        <p class="suave">Fotos: anexe a imagem do Farol manualmente no WhatsApp (botão "Baixar foto" abaixo).</p>
+        <div class="linha">
+          <button id="btnBaixarFoto" class="ghost" type="button">Baixar foto do dia</button>
+          <span id="envioStatus" class="suave" role="status"></span>
+        </div>
+      </div>
+      <div id="listaEnvio" class="coluna"></div>
+    </section>
+
+    <section id="tela-contatos" class="tela" hidden>
+      <div class="cartao">
+        <h2>Contatos</h2>
+        <form id="formContato" class="grade">
+          <label>Nome no Farol <input id="cNome" required></label>
+          <label>Nome no WhatsApp (grupo) <input id="cNomeWa"></label>
+          <label>Telefone (com DDD, sem +55 nem espaços) <input id="cTel" inputmode="numeric"></label>
+          <label>Tipo
+            <select id="cPapel">
+              <option value="tecnico">Técnico</option>
+              <option value="grupo">Grupo</option>
+              <option value="gestor">Gestor</option>
+            </select>
+          </label>
+          <label class="inline"><input id="cEnviar" type="checkbox" checked> Recebe o Farol</label>
+          <label class="inline"><input id="cMsgPropria" type="checkbox"> Mensagem própria</label>
+          <div class="linha"><button class="primario" type="submit">Salvar contato</button><button id="btnCancelarContato" class="ghost" type="button">Limpar</button></div>
+          <p id="contatoErro" class="erro" role="alert"></p>
+        </form>
+      </div>
+      <div id="listaContatos" class="coluna"></div>
+    </section>
+
+    <section id="tela-historico" class="tela" hidden>
+      <div class="cartao">
+        <h2>Histórico de envios</h2>
+        <p class="suave">Registros dos últimos 180 dias.</p>
+        <div id="listaHistorico" class="coluna"></div>
+      </div>
+    </section>
+
+    <section id="tela-erro" class="cartao" hidden>
+      <h2>Não consegui carregar</h2>
+      <p id="erroTexto" class="erro"></p>
+      <button id="btnTentarDeNovo" class="primario" type="button">Tentar de novo</button>
+    </section>
+  </main>
+
+  <div id="aviso" class="aviso" role="status" hidden></div>
+
+  <script src="js/config.js?v=2026120901"></script>
+  <script src="js/marca.js?v=2026120901"></script>
+  <script src="js/modelos.js?v=2026120901"></script>
+  <script src="js/api.js?v=2026120901"></script>
+  <script src="js/legenda.js?v=2026120901"></script>
+  <script src="js/app.js?v=2026120901"></script>
+</body>
+</html>

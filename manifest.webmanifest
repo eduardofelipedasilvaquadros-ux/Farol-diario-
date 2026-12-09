@@ -1,0 +1,13 @@
+{
+  "name": "Farol Diário",
+  "short_name": "Farol",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#140f1f",
+  "theme_color": "#aa55f0",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
