@@ -1,7 +1,7 @@
 // Cache do app para abrir mesmo sem internet. A versão muda junto com ?v= nos arquivos.
-const VERSAO = 'farol-2026120902';
+const VERSAO = 'farol-2026120903';
 const ARQUIVOS = [
-  './', 'index.html', 'manifest.webmanifest', 'icon.svg',
+  './', 'index.html', 'manifest.webmanifest', 'icon.svg', 'img/logo.png',
   'css/estilo.css', 'js/config.js', 'js/marca.js', 'js/modelos.js', 'js/api.js', 'js/legenda.js', 'js/app.js',
 ];
 
