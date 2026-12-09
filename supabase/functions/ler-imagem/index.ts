@@ -85,10 +85,13 @@ Deno.serve(async (req) => {
   if (r.status === 429) {
     return json({ erro: 'O limite gratuito do Google foi atingido por agora. Tente mais tarde ou use "Copiar instruções".' }, 429);
   }
-  if (r.status === 400 || r.status === 403) {
-    return json({ erro: 'A chave do Google não foi aceita ou o pedido foi recusado (' + r.status + '). Confira o secret GEMINI_API_KEY.' }, 502);
+  if (!r.ok) {
+    const detalhe = (await r.text()).slice(0, 300);
+    const motivo = r.status === 400 || r.status === 403
+      ? 'A chave do Google não foi aceita ou o pedido foi recusado (' + r.status + '). Confira o secret GEMINI_API_KEY.'
+      : 'O Google não conseguiu ler agora (' + r.status + ').';
+    return json({ erro: motivo + ' Detalhe: ' + detalhe }, 502);
   }
-  if (!r.ok) return json({ erro: 'O Google não conseguiu ler agora (' + r.status + '). Use "Copiar instruções" como alternativa.' }, 502);
 
   const resposta = await r.json();
   const texto: string = (resposta.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('');

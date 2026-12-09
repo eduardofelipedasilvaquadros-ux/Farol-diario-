@@ -380,6 +380,8 @@
       $('diaFotoStatus').textContent = 'Leitura de ' + imagens.length + ' foto(s) concluída. Confira os números e as mensagens antes de salvar.';
     } catch (e) {
       $('diaFotoStatus').textContent = 'Não consegui ler: ' + e.message;
+      avisar('Não consegui ler as fotos: ' + e.message);
+      $('btnLerFoto').scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
   });
 
