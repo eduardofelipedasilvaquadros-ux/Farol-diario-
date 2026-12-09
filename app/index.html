@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#aa55f0">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/estilo.css?v=2026120901">
+  <link rel="stylesheet" href="css/estilo.css?v=2026120902">
 </head>
 <body>
   <header class="topo">
@@ -28,6 +28,21 @@
         <label>Senha <input id="loginSenha" type="password" autocomplete="current-password" required></label>
         <button type="submit" class="primario">Entrar</button>
         <p id="loginErro" class="erro" role="alert"></p>
+      </form>
+      <div class="linha">
+        <button id="btnEsqueci" class="ghost" type="button">Esqueci a senha</button>
+      </div>
+      <p id="loginAviso" class="suave" role="status"></p>
+    </section>
+
+    <section id="tela-senha" class="cartao" hidden>
+      <h1>Definir sua senha</h1>
+      <p class="suave">Escolha uma senha com pelo menos 8 caracteres.</p>
+      <form id="formSenha" class="coluna">
+        <label>Nova senha <input id="senhaNova" type="password" minlength="8" autocomplete="new-password" required></label>
+        <label>Repita a senha <input id="senhaRepete" type="password" minlength="8" autocomplete="new-password" required></label>
+        <button type="submit" class="primario">Salvar senha e entrar</button>
+        <p id="senhaErro" class="erro" role="alert"></p>
       </form>
     </section>
 
@@ -143,11 +158,11 @@
 
   <div id="aviso" class="aviso" role="status" hidden></div>
 
-  <script src="js/config.js?v=2026120901"></script>
-  <script src="js/marca.js?v=2026120901"></script>
-  <script src="js/modelos.js?v=2026120901"></script>
-  <script src="js/api.js?v=2026120901"></script>
-  <script src="js/legenda.js?v=2026120901"></script>
-  <script src="js/app.js?v=2026120901"></script>
+  <script src="js/config.js?v=2026120902"></script>
+  <script src="js/marca.js?v=2026120902"></script>
+  <script src="js/modelos.js?v=2026120902"></script>
+  <script src="js/api.js?v=2026120902"></script>
+  <script src="js/legenda.js?v=2026120902"></script>
+  <script src="js/app.js?v=2026120902"></script>
 </body>
 </html>
