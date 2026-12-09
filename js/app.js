@@ -144,6 +144,34 @@
   $('btnTentarDeNovo').addEventListener('click', iniciar);
   $('btnTema').addEventListener('click', alternarTema);
 
+  // "Esqueci a senha": manda o link por e-mail; o link volta para este site com a tela de definir senha
+  $('btnEsqueci').addEventListener('click', async () => {
+    const email = $('loginEmail').value.trim();
+    if (!email) { $('loginAviso').textContent = 'Digite seu e-mail no campo acima primeiro.'; return; }
+    try {
+      await A.recuperarSenha(email);
+      $('loginAviso').textContent = 'Se o e-mail estiver cadastrado, o link para definir a senha chegou na caixa de entrada (confira o spam).';
+    } catch (e) {
+      $('loginAviso').textContent = 'Não consegui enviar: ' + e.message;
+    }
+  });
+
+  // volta do e-mail de convite ou recuperação: pede a nova senha antes de entrar
+  $('formSenha').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const a = $('senhaNova').value;
+    if (a !== $('senhaRepete').value) { $('senhaErro').textContent = 'As senhas não são iguais.'; return; }
+    try {
+      await A.definirSenha(a);
+      $('senhaNova').value = ''; $('senhaRepete').value = '';
+      $('tela-senha').hidden = true;
+      await iniciar();
+      if (!location.hash) location.hash = ehDono() ? '#dia' : '#envio';
+    } catch (e) {
+      $('senhaErro').textContent = e.message;
+    }
+  });
+
   // ───── dia ─────
   async function carregarDia(data) {
     try {
@@ -474,5 +502,14 @@
   const temaSalvo = localStorage.getItem('farol-tema');
   if (temaSalvo) aplicarTema(temaSalvo);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  iniciar();
+  if (A.capturarRetornoDoEmail()) {
+    // veio do e-mail (convite ou recuperação): só pede a senha nova; o resto carrega depois
+    for (const t of TELAS) $('tela-' + t).hidden = true;
+    $('tela-login').hidden = true;
+    $('abas').hidden = true;
+    $('btnSair').hidden = true;
+    $('tela-senha').hidden = false;
+  } else {
+    iniciar();
+  }
 })();

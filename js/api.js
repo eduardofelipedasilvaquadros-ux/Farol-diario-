@@ -73,9 +73,30 @@
     return bruto(caminho, { ...opcoes, token: token || C.supabaseKey });
   }
 
+  // link que o Supabase manda por e-mail (convite ou recuperação) volta com o token no #
+  function capturarRetornoDoEmail() {
+    const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const tipo = h.get('type');
+    const acesso = h.get('access_token');
+    if (!acesso || !['recovery', 'invite', 'signup', 'magiclink'].includes(tipo)) return null;
+    guardar({ access_token: acesso, refresh_token: h.get('refresh_token'), expires_in: Number(h.get('expires_in')) || 3600 });
+    history.replaceState(null, '', location.pathname + location.search);
+    return tipo;
+  }
+
   const api = {
     traduzir,
     sessao,
+    capturarRetornoDoEmail,
+    // envia o e-mail para definir a senha; o link volta para este endereço
+    async recuperarSenha(email) {
+      await bruto('/auth/v1/recover?redirect_to=' + encodeURIComponent(location.origin + location.pathname), { metodo: 'POST', corpo: { email } });
+    },
+    async definirSenha(senha) {
+      const token = await tokenValido();
+      if (!token) throw new Error('O link expirou. Peça um novo em "Esqueci a senha".');
+      return bruto('/auth/v1/user', { metodo: 'PUT', corpo: { password: senha }, token });
+    },
     async entrar(email, senha) {
       const n = await bruto('/auth/v1/token?grant_type=password', { metodo: 'POST', corpo: { email, password: senha } });
       guardar(n);
