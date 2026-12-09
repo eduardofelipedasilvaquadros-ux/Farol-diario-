@@ -1,6 +1,6 @@
-// Edge Function: lê até 10 fotos do Farol do dia com a API da Anthropic e devolve só os indicadores.
-// A chave fica no secret ANTHROPIC_API_KEY (nunca no navegador). Só o dono consegue usar.
-// Custo: cobrado na conta de API da Anthropic, por uso. Não sai da assinatura do Claude.
+// Edge Function: lê até 10 fotos do Farol do dia com o Google Gemini (nível gratuito) e devolve os indicadores.
+// A chave fica no secret GEMINI_API_KEY (nunca no navegador). Só o dono consegue usar.
+// Privacidade: no plano gratuito do Google, as fotos enviadas podem ser usadas pelo Google para melhorar o serviço.
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -8,19 +8,24 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const MODELO = Deno.env.get('FAROL_MODELO') ?? 'claude-sonnet-5-5';
+const MODELO = Deno.env.get('FAROL_GEMINI_MODELO') ?? 'gemini-2.5-flash';
 const MAX_IMAGENS = 10;
-const MAX_BASE64_TOTAL = 12 * 1024 * 1024; // limite de tamanho da requisição
+const MAX_BASE64_TOTAL = 12 * 1024 * 1024;
 
 const PROMPT = `Estas imagens são do painel "Farol de Manutenção" com a execução de ordens.
 Podem ser partes diferentes do mesmo painel ou a mesma tela repetida. Não some duas vezes o mesmo número.
-Leia SOMENTE os números e a data. Não invente. Se um número não estiver legível em nenhuma imagem, use null.
+Leia somente o que está visível. Não invente números. Se algo não estiver legível, use null.
 Responda apenas com JSON neste formato:
 {"referencia":"DD/MM/AAAA ou null","data_d1":"DD/MM/AAAA ou null",
  "mes_programadas":number|null,"mes_realizadas":number|null,
  "d1_programadas":number|null,"d1_realizadas":number|null,
  "hoje_total":number|null,"hoje_realizadas":number|null,
- "notas_total":number|null}`;
+ "notas_total":number|null,
+ "tecnicos":{"Nome do técnico":"mensagem com as ordens pendentes de D-1 e as ordens de hoje dessa pessoa"}}
+Regras para a mensagem de cada técnico: número da ordem (12 dígitos), descrição e status.
+Ordem concluída não entra como pendência em D-1. Não escreva o status "Parcial".
+Se a descrição estiver cortada na imagem, termine com reticências.
+Sem ordens em D-1: "Nenhuma pendência identificada." Sem ordens hoje: "Nenhuma ordem programada para hoje."`;
 
 function json(corpo: unknown, status = 200) {
   return new Response(JSON.stringify(corpo), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
@@ -39,47 +44,56 @@ Deno.serve(async (req) => {
   const url = Deno.env.get('SUPABASE_URL')!;
   const anon = Deno.env.get('SUPABASE_ANON_KEY')!;
 
-  // quem chama precisa ser o dono (a própria linha em perfis é lida com o token do usuário)
   const perfil = await fetch(`${url}/rest/v1/perfis?select=papel`, { headers: { apikey: anon, Authorization: token } });
   const linhas = perfil.ok ? await perfil.json() : [];
   if (!Array.isArray(linhas) || !linhas.some((l: { papel: string }) => l.papel === 'dono')) {
     return json({ erro: 'Só o dono pode ler a foto.' }, 403);
   }
 
-  const chave = Deno.env.get('ANTHROPIC_API_KEY');
-  if (!chave) return json({ erro: 'Leitura automática não configurada (falta o secret ANTHROPIC_API_KEY).' }, 503);
+  const chave = Deno.env.get('GEMINI_API_KEY');
+  if (!chave) {
+    return json({ erro: 'Leitura automática não configurada. Use "Copiar instruções" e cole a resposta do seu Claude.' }, 503);
+  }
 
   const corpo = await req.json();
-  // aceita a lista nova (imagens) e o formato antigo (uma imagem)
   const lista: { base64: string; tipo: string }[] = Array.isArray(corpo.imagens)
     ? corpo.imagens
     : corpo.imagem_base64 ? [{ base64: corpo.imagem_base64, tipo: corpo.tipo }] : [];
-  if (!lista.length) return json({ erro: 'Envie pelo menos uma imagem.' }, 400);
-  if (lista.length > MAX_IMAGENS) return json({ erro: 'No máximo 10 imagens por leitura.' }, 400);
+  if (!lista.length) return json({ erro: 'Envie pelo menos uma foto.' }, 400);
+  if (lista.length > MAX_IMAGENS) return json({ erro: 'No máximo 10 fotos por leitura.' }, 400);
   const tamanho = lista.reduce((s, i) => s + (i.base64?.length ?? 0), 0);
   if (tamanho > MAX_BASE64_TOTAL) return json({ erro: 'As fotos somadas são grandes demais. Escolha menos fotos.' }, 413);
   for (const i of lista) {
     if (!i.base64 || !['image/png', 'image/jpeg', 'image/webp'].includes(i.tipo)) {
-      return json({ erro: 'Cada imagem precisa estar em base64 (PNG, JPEG ou WEBP).' }, 400);
+      return json({ erro: 'Cada foto precisa estar em PNG, JPEG ou WEBP.' }, 400);
     }
   }
 
-  const conteudo = [
-    ...lista.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.tipo, data: i.base64 } })),
-    { type: 'text', text: PROMPT },
+  const partes = [
+    ...lista.map((i) => ({ inline_data: { mime_type: i.tipo, data: i.base64 } })),
+    { text: PROMPT },
   ];
 
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODELO}:generateContent`, {
     method: 'POST',
-    headers: { 'x-api-key': chave, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: MODELO, max_tokens: 600, messages: [{ role: 'user', content: conteudo }] }),
+    headers: { 'x-goog-api-key': chave, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: partes }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0 },
+    }),
   });
-  if (!r.ok) return json({ erro: 'A API da Anthropic recusou a leitura (' + r.status + ').' }, 502);
+  if (r.status === 429) {
+    return json({ erro: 'O limite gratuito do Google foi atingido por agora. Tente mais tarde ou use "Copiar instruções".' }, 429);
+  }
+  if (r.status === 400 || r.status === 403) {
+    return json({ erro: 'A chave do Google não foi aceita ou o pedido foi recusado (' + r.status + '). Confira o secret GEMINI_API_KEY.' }, 502);
+  }
+  if (!r.ok) return json({ erro: 'O Google não conseguiu ler agora (' + r.status + '). Use "Copiar instruções" como alternativa.' }, 502);
 
   const resposta = await r.json();
-  const texto: string = (resposta.content ?? []).map((b: { text?: string }) => b.text ?? '').join('');
+  const texto: string = (resposta.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('');
   const achado = /\{[\s\S]*\}/.exec(texto);
-  if (!achado) return json({ erro: 'Não consegui interpretar a resposta da leitura.' }, 502);
+  if (!achado) return json({ erro: 'Não consegui interpretar a resposta. Use "Copiar instruções" como alternativa.' }, 502);
   const dados = JSON.parse(achado[0]);
 
   return json({
@@ -94,5 +108,6 @@ Deno.serve(async (req) => {
       hoje_realizadas: dados.hoje_realizadas ?? null,
       notas_total: dados.notas_total ?? null,
     },
+    bruto: dados,
   });
 });

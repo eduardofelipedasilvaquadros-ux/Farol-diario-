@@ -4,9 +4,9 @@ window.FAROL_CONFIG = {
   // chave publicável (pode ficar no navegador; a segurança está no RLS e nas funções)
   supabaseKey: 'sb_publishable_ZjtehToUHubSwUQQB_90_Q_-NdfMBPJ',
   bucket: 'farol-imagens',
-  // Edge Function paga (API da Anthropic). Vazio = desligada: o caminho sem custo é copiar as instruções e colar a resposta do seu Claude.
+  // Edge Function com o Google Gemini (nível gratuito, chave GEMINI_API_KEY no Supabase). Vazio = desligada: use copiar instruções.
   // (o dono preenche os indicadores à mão ou cola a legenda pronta).
-  funcaoLeitura: '',
+  funcaoLeitura: 'ler-imagem',
   fusoHorario: 'America/Sao_Paulo',
   // ajustes vindos do Farol antigo (painel.js). No app web o envio é um clique por contato,
   // então estes valores ficam como referência para quem quiser voltar ao envio automático.

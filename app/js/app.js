@@ -374,9 +374,10 @@
       const imagens = [];
       for (const f of estado.fotosNovas) imagens.push({ base64: await blobParaBase64(f.blob), tipo: 'image/jpeg' });
       const resp = await A.lerImagens(imagens);
-      if (resp.data) { estado.dataDia = resp.data; $('diaData').value = resp.data; }
-      preencherIndicadores(resp.indicadores || {});
-      $('diaFotoStatus').textContent = 'Indicadores lidos de ' + imagens.length + ' foto(s). Confira os números antes de gerar a legenda.';
+      // mesmo caminho da colagem manual: preenche indicadores, data e mensagens dos técnicos
+      $('respostaClaude').value = JSON.stringify(resp.bruto || {});
+      aplicarRespostaClaude();
+      $('diaFotoStatus').textContent = 'Leitura de ' + imagens.length + ' foto(s) concluída. Confira os números e as mensagens antes de salvar.';
     } catch (e) {
       $('diaFotoStatus').textContent = 'Não consegui ler: ' + e.message;
     }
